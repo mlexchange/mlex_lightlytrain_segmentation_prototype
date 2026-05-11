@@ -4,6 +4,8 @@ lightly_train DINOv3 EoMT models for image segmentation in MLExchange.
 
 ## Supported models
 
+For a full list of supported lightly_train models, see the [lightly_train documentation](https://docs.lightly.ai/train/stable/semantic_segmentation.html).
+
 | lightly_train model |
 |---|
 | `dinov3/vits16-eomt` |
