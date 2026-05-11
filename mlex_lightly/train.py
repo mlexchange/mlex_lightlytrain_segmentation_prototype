@@ -166,6 +166,7 @@ def run_train(
             steps=model_parameters.steps,
             devices=model_parameters.devices,
             num_nodes=model_parameters.num_nodes,
+            num_workers=0,
             batch_size=model_parameters.batch_size_train,
             data={
                 "train": {

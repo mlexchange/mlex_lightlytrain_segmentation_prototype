@@ -70,7 +70,7 @@ class LightlyParameters(BaseModel):
 
     @property
     def val_every_num_steps(self) -> int:
-        return max(1, self.steps // 20)
+        return max(1, self.steps // 10)
 
     @property
     def val_log_every_num_steps(self) -> int:

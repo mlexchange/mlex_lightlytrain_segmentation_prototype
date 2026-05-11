@@ -4,7 +4,6 @@ import os
 import tempfile
 
 import mlflow
-import numpy as np
 import yaml
 from tiled.client import from_uri
 
@@ -64,8 +63,13 @@ if __name__ == "__main__":
             len(selected_indices) if selected_indices is not None else data_client.shape[0]
         )
 
-        # Load model to get its output image_size, which may differ from raw data shape
-        # since lightly_train resizes internally
+        # Output shape matches raw data shape since wrapper now resizes back
+        # to original resolution using _forward_logits + F.interpolate
+        out_h, out_w = data_client.shape[-2], data_client.shape[-1]
+        dataset_shape = (n_frames, out_h, out_w)
+        logging.info(f"Output shape: {dataset_shape}")
+
+        # Load model from MLflow
         if io_parameters.mlflow_model:
             model_name = io_parameters.mlflow_model
         elif io_parameters.uid_retrieve:
@@ -75,13 +79,7 @@ if __name__ == "__main__":
                 "Either mlflow_model or uid_retrieve must be provided for inference mode"
             )
         model = mlflow.pyfunc.load_model(f"models:/{model_name}/latest")
-        logging.info("Model loaded for shape resolution.")
-
-        # Get output H/W from the underlying task model's image_size
-        image_size = model._model_impl.python_model.image_size   # (H, W)
-        out_h, out_w = image_size
-        dataset_shape = (n_frames, out_h, out_w)
-        logging.info(f"Output shape: {dataset_shape}")
+        logging.info("Model loaded successfully for inference.")
 
         seg_client = prepare_tiled_containers(
             io_parameters,
