@@ -13,6 +13,8 @@ from tiled.client import from_uri
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
+_SHUFFLE_SEED = 42
+
 
 def _build_dvc_report_from_log(log_path: Path, dvc_dir: Path) -> bool:
     """
@@ -74,6 +76,25 @@ def _build_dvc_report_from_log(log_path: Path, dvc_dir: Path) -> bool:
         return False
 
 
+def save_split(pairs, img_dir: Path, msk_dir: Path, data_client, mask_array) -> None:
+    img_dir.mkdir(parents=True, exist_ok=True)
+    msk_dir.mkdir(parents=True, exist_ok=True)
+    for data_idx, mask_pos in pairs:
+        fname = f"{data_idx:05d}.png"
+        # Image: percentile-normalise to uint8 RGB
+        img = np.array(data_client[data_idx]).squeeze().astype(np.float32)
+        lo, hi = np.percentile(img, 1), np.percentile(img, 99)
+        img = np.clip((img - lo) / (hi - lo + 1e-8), 0, 1)
+        img = (img * 255).astype(np.uint8)
+        if img.ndim == 2:
+            img = np.stack([img] * 3, axis=-1)   # (H, W) -> (H, W, 3)
+        Image.fromarray(img).save(img_dir / fname)
+        # Mask: remap Seg App's -1 (unlabeled) -> 255 (lightly ignore)
+        msk = mask_array[mask_pos].astype(np.int16)
+        msk = np.where(msk == -1, 255, msk).astype(np.uint8)
+        Image.fromarray(msk).save(msk_dir / fname)
+
+
 def run_train(
     io_parameters,
     model_parameters,
@@ -125,33 +146,15 @@ def run_train(
 
         # Build and shuffle (data_idx, mask_idx) pairs
         all_pairs = list(zip(selected_indices, range(len(selected_indices))))
-        _random.shuffle(all_pairs)
+        _random.Random(_SHUFFLE_SEED).shuffle(all_pairs)
 
         val_n       = max(1, int(0.2 * len(all_pairs)))
         train_pairs = all_pairs[val_n:] if len(all_pairs) > val_n else all_pairs
         val_pairs   = all_pairs[:val_n]
         logging.info(f"Split: {len(train_pairs)} train, {len(val_pairs)} val pairs")
 
-        def save_split(pairs, img_dir: Path, msk_dir: Path) -> None:
-            img_dir.mkdir(parents=True, exist_ok=True)
-            msk_dir.mkdir(parents=True, exist_ok=True)
-            for data_idx, mask_pos in pairs:
-                fname = f"{data_idx:05d}.png"
-                # Image: percentile-normalise to uint8 RGB
-                img = np.array(data_client[data_idx]).squeeze().astype(np.float32)
-                lo, hi = np.percentile(img, 1), np.percentile(img, 99)
-                img = np.clip((img - lo) / (hi - lo + 1e-8), 0, 1)
-                img = (img * 255).astype(np.uint8)
-                if img.ndim == 2:
-                    img = np.stack([img] * 3, axis=-1)   # (H, W) -> (H, W, 3)
-                Image.fromarray(img).save(img_dir / fname)
-                # Mask: remap DLSIA's -1 (unlabeled) -> 255 (lightly ignore)
-                msk = mask_array[mask_pos].astype(np.int16)
-                msk = np.where(msk == -1, 255, msk).astype(np.uint8)
-                Image.fromarray(msk).save(msk_dir / fname)
-
-        save_split(train_pairs, tmp_root / "train" / "images", tmp_root / "train" / "masks")
-        save_split(val_pairs,   tmp_root / "val"   / "images", tmp_root / "val"   / "masks")
+        save_split(train_pairs, tmp_root / "train" / "images", tmp_root / "train" / "masks", data_client, mask_array)
+        save_split(val_pairs,   tmp_root / "val"   / "images", tmp_root / "val"   / "masks",   data_client, mask_array)
 
         # Resolve out_dir inside tmp_root so no external mount is needed
         safe_base = base_model.replace("/", "_")
@@ -199,6 +202,10 @@ def run_train(
         if not best_ckpt.exists():
             best_ckpt = exported_dir / "exported_last.pt"
             logging.warning("exported_best.pt not found, falling back to exported_last.pt")
+            if not best_ckpt.exists():
+                raise FileNotFoundError(
+                    f"Neither exported_best.pt nor exported_last.pt found in {exported_dir}"
+                )
 
         train_log = Path(out_dir) / "train.log"
         logging.info(f"train.log exists: {train_log.exists()}")

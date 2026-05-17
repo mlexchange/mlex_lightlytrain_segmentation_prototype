@@ -44,11 +44,9 @@ class LightlySegWrapper(mlflow.pyfunc.PythonModel):
         import os
         ckpt_path = context.artifacts.get("checkpoint")
         if not ckpt_path or not os.path.exists(ckpt_path):
-            logger.warning(
-                f"Checkpoint not found at '{ckpt_path}' — "
-                "skipping load_context (registration environment)"
+            raise FileNotFoundError(
+                f"Checkpoint not found at '{ckpt_path}'"
             )
-            return
 
         import torch
         import lightly_train
@@ -71,7 +69,7 @@ class LightlySegWrapper(mlflow.pyfunc.PythonModel):
         Run inference on a single RGB image.
 
         Follows the official lightly_train inference approach:
-        - Normalize only (no resize) before forward pass
+        - Normalize and resize (short side) before forward pass via _preprocess
         - Use _forward_logits + F.interpolate to get logits at original resolution
         - Apply internal_class_to_class mapping for correct class indices
 
@@ -95,8 +93,8 @@ class LightlySegWrapper(mlflow.pyfunc.PythonModel):
 
         original_h, original_w = model_input.shape[:2]
 
-        # Normalize only — do NOT resize, _forward_logits handles sizing internally
-        tensor = self._preprocess(model_input)   # (1, 3, H, W)
+        # Normalize and resize (short side) — see _preprocess
+        tensor = self._preprocess(model_input)   # (1, 3, H', W')
 
         with torch.no_grad():
             # Get raw logits at model's internal resolution

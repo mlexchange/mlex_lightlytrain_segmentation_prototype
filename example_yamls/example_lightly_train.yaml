@@ -17,7 +17,7 @@ io_parameters:
   mlflow_model:
 
 model_parameters:
-  network: "lightly_train DINOv3 ViTS16 EoMT Cityscapes"
+  network: "dinov3/vits16-eomt"
   num_classes: 3
   steps: 100
   batch_size_train: 1
